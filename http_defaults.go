@@ -10,13 +10,16 @@ import (
 )
 
 var (
-	// DefaultCurvePreferences defines the recommended elliptic curves for modern TLS
-	DefaultCurvePreferences = []tls.CurveID{
-		tls.CurveP256,
-		tls.X25519, // Go 1.8 only
-	}
+	// DefaultCurvePreferences overrides the key exchange mechanisms of servers
+	// that do not set tls.Config.CurvePreferences. It is nil, so that the
+	// defaults of crypto/tls apply, which include hybrid post-quantum key
+	// exchanges.
+	//
+	// Deprecated: Set tls.Config.CurvePreferences on the server instead.
+	DefaultCurvePreferences []tls.CurveID
 
-	// DefaultCipherSuites defines the recommended cipher suites for modern TLS
+	// DefaultCipherSuites defines the recommended cipher suites for TLS 1.2. The
+	// cipher suites of TLS 1.3 are not configurable.
 	DefaultCipherSuites = []uint16{
 		tls.TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
 		tls.TLS_ECDHE_RSA_WITH_AES_256_GCM_SHA384,
@@ -48,6 +51,12 @@ var (
 // WithDefaults patches a http.Server based on a best practice configuration
 // from Cloudflare: https://blog.cloudflare.com/exposing-go-on-the-internet/
 //
+// Timeouts and cipher suites that srv already sets are kept, and so is a minimum
+// TLS version above DefaultMinVersion. A lower one is raised to
+// DefaultMinVersion. The key exchange mechanisms are left to crypto/tls, which
+// prefers hybrid post-quantum key exchanges, unless srv or
+// DefaultCurvePreferences sets them.
+//
 // You can override the defaults by mutating the Default* variables exposed
 // by this package
 func WithDefaults(srv *http.Server) *http.Server {
@@ -55,10 +64,15 @@ func WithDefaults(srv *http.Server) *http.Server {
 		srv.TLSConfig = &tls.Config{}
 	}
 
-	srv.TLSConfig.PreferServerCipherSuites = true
-	srv.TLSConfig.MinVersion = DefaultMinVersion
-	srv.TLSConfig.CurvePreferences = DefaultCurvePreferences
-	srv.TLSConfig.CipherSuites = DefaultCipherSuites
+	srv.TLSConfig.MinVersion = max(srv.TLSConfig.MinVersion, DefaultMinVersion)
+
+	if len(srv.TLSConfig.CurvePreferences) == 0 {
+		srv.TLSConfig.CurvePreferences = DefaultCurvePreferences
+	}
+
+	if len(srv.TLSConfig.CipherSuites) == 0 {
+		srv.TLSConfig.CipherSuites = DefaultCipherSuites
+	}
 
 	if srv.ReadTimeout == 0 {
 		srv.ReadTimeout = DefaultReadTimeout
