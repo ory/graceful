@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io/ioutil"
+	"net"
 	"net/http"
 	"syscall"
 	"testing"
@@ -25,15 +26,27 @@ func (s *testServer) ServeHTTP(rw http.ResponseWriter, r *http.Request) {
 	rw.Write([]byte("hi"))
 }
 
+// listen opens the listener before the server starts, so that requests sent in
+// the meantime wait in the accept queue instead of being refused.
+func listen(t *testing.T, addr string) net.Listener {
+	listener, err := net.Listen("tcp", addr)
+	require.NoError(t, err)
+	return listener
+}
+
+func serve(server *http.Server, listener net.Listener) StartFunc {
+	return func() error { return server.Serve(listener) }
+}
+
 func TestGraceful(t *testing.T) {
 	t.Run("case=in-time", func(t *testing.T) {
+		listener := listen(t, "localhost:54931")
 		server := WithDefaults(&http.Server{
-			Addr:    "localhost:54931",
 			Handler: &testServer{delay: time.Second * 3},
 		})
 
 		go func() {
-			require.NoError(t, Graceful(server.ListenAndServe, server.Shutdown))
+			require.NoError(t, Graceful(serve(server, listener), server.Shutdown))
 		}()
 
 		res, err := http.Get("http://localhost:54931/")
@@ -49,14 +62,14 @@ func TestGraceful(t *testing.T) {
 	})
 
 	t.Run("case=timeout during shutdown", func(t *testing.T) {
+		listener := listen(t, "localhost:54932")
 		server := WithDefaults(&http.Server{
-			Addr:    "localhost:54932",
 			Handler: &testServer{delay: time.Second * 10},
 		})
 
 		done := make(chan error)
 		go func() {
-			done <- Graceful(server.ListenAndServe, server.Shutdown)
+			done <- Graceful(serve(server, listener), server.Shutdown)
 		}()
 
 		// Kill the server after 1s
@@ -72,15 +85,15 @@ func TestGraceful(t *testing.T) {
 	})
 
 	t.Run("case=canceled", func(t *testing.T) {
+		listener := listen(t, "localhost:54933")
 		server := WithDefaults(&http.Server{
-			Addr:    "localhost:54933",
 			Handler: &testServer{delay: 0},
 		})
 
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error)
 		go func() {
-			done <- GracefulContext(ctx, server.ListenAndServe, server.Shutdown)
+			done <- GracefulContext(ctx, serve(server, listener), server.Shutdown)
 		}()
 
 		_, err := http.Get("http://localhost:54933/")
@@ -90,15 +103,15 @@ func TestGraceful(t *testing.T) {
 	})
 
 	t.Run("case=canceled (timeout during shutdown)", func(t *testing.T) {
+		listener := listen(t, "localhost:54934")
 		server := WithDefaults(&http.Server{
-			Addr:    "localhost:54934",
 			Handler: &testServer{delay: time.Second * 10},
 		})
 
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan error)
 		go func() {
-			done <- GracefulContext(ctx, server.ListenAndServe, server.Shutdown)
+			done <- GracefulContext(ctx, serve(server, listener), server.Shutdown)
 		}()
 
 		// Kill the server after 1s
