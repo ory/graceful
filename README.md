@@ -11,11 +11,14 @@ shutdown feature. Currently supports best practice configurations by:
 
 - [Cloudflare](https://blog.cloudflare.com/exposing-go-on-the-internet/)
 
-`graceful.WithDefaults` sets timeouts, requires TLS 1.2 or later, and limits
-TLS 1.2 to cipher suites with forward secrecy and authenticated encryption. Key
-exchange is left to Go's `crypto/tls` defaults, which prefer hybrid post-quantum
-key exchanges such as `X25519MLKEM768`. Settings that the server already has are
-kept, except for a minimum version below TLS 1.2.
+`graceful.WithDefaults` requires TLS 1.2 or later and fills in settings that the
+server leaves empty:
+
+- Timeouts.
+- TLS 1.2 cipher suites: only those with forward secrecy and authenticated
+  encryption. A server that sets `CipherSuites` keeps its own list.
+- Key exchange: left to Go's `crypto/tls` defaults, which prefer hybrid
+  post-quantum key exchanges such as `X25519MLKEM768`.
 
 ## Usage
 
